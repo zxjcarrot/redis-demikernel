@@ -32,6 +32,7 @@
 #include <demi/sga.h>
 #include <demi/wait.h>
 
+#include "performance_timer.h"
 ConnectionType CT_DemiSocket;
 
 connection *connCreateDemikernelSocket() {
@@ -95,22 +96,28 @@ static void demiSocketClose(connection *conn) {
 }
 
 static int demiSocketWrite(connection *conn, const void *data, size_t data_len) {
+    pt_start(PT_DEMI_APP_WRITE);
     demi_sgarray_t sga = demi_sgaalloc(data_len);
     demi_qtoken_t qt;
     demi_qresult_t qr;
     int ret;
-    
+    //printf("allocated sga: %p, sga_len %zu\n", sga.sga_segs[0].sgaseg_buf, sga.sga_segs[0].sgaseg_len);
     memcpy(sga.sga_segs[0].sgaseg_buf, data, data_len);
-
-    if (((ret = demi_push(&qt, conn->fd, &sga)) != 0 ||
-         (ret = demi_wait(&qr, qt)) != 0 ||
+    ret = demi_push(&qt, conn->fd, &sga);
+    pt_end(PT_DEMI_APP_WRITE);
+    if (((ret != 0) ||
+         (ret = demi_wait(&qr, qt, NULL)) != 0 ||
          qr.qr_opcode != DEMI_OPC_PUSH) &&
         ret != EAGAIN) {
         conn->last_errno = ret;
         return -1;
     }
 
+    //printf("start free sga: %p\n", sga.sga_segs[0].sgaseg_buf);
     demi_sgafree(&sga);
+    //printf("end free sga: %p\n", sga.sga_segs[0].sgaseg_buf);
+
+    
     return data_len;
 }
 
@@ -127,7 +134,7 @@ static int demiSocketWritev(connection *conn, const struct iovec *iov, int iovcn
         data_len += iov[i].iov_len;
     }
     sga = demi_sgaalloc(data_len);
-
+    printf("allocated sga: %p, sga_len %zu\n", sga.sga_segs[0].sgaseg_buf, sga.sga_segs[0].sgaseg_len);
     char *offset = (char *)sga.sga_segs[0].sgaseg_buf;
     for (int i = 0; i < iovcnt; i++) {
         memcpy(offset, iov[i].iov_base, iov[i].iov_len);
@@ -135,7 +142,7 @@ static int demiSocketWritev(connection *conn, const struct iovec *iov, int iovcn
     }
     
     if (((ret = demi_push(&qt, conn->fd, &sga)) != 0 ||
-         (ret = demi_wait(&qr, qt)) != 0) &&
+         (ret = demi_wait(&qr, qt, NULL)) != 0) &&
         errno != EAGAIN) {
         conn->last_errno = ret;
         return -1;
@@ -145,6 +152,7 @@ static int demiSocketWritev(connection *conn, const struct iovec *iov, int iovcn
 }
 
 static int demiSocketRead(connection *conn, void *buf, size_t buf_len) {
+    pt_start(PT_DEMI_APP_READ);
     /* We're storing the result from the last wait in a global variable */
     demi_qresult_t *qr = &recent_qr;
     UNUSED(conn);
@@ -173,8 +181,11 @@ static int demiSocketRead(connection *conn, void *buf, size_t buf_len) {
     } else {
         memcpy(buf, qr->qr_value.sga.sga_segs[0].sgaseg_buf, read_len);
     }
+    //printf("demiSocketRead free sga: %p\n", qr->qr_value.sga.sga_segs[0].sgaseg_buf);
     //Irene: Use memory freely for debugging
-    //demi_sgafree(&qr->qr_value.sga);
+    demi_sgafree(&qr->qr_value.sga);
+
+    pt_end(PT_DEMI_APP_READ);
     return read_len;
 }
 

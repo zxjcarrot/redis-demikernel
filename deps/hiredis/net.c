@@ -82,7 +82,7 @@ ssize_t redisNetRead(redisContext *c, char *buf, size_t bufcap) {
         if (retval != 0) {
             return retval;
         }
-        retval = demi_wait(qr, qt);
+        retval = demi_wait(qr, qt, NULL);
         if (qr->qr_value.sga.sga_segs[0].sgaseg_len == 0 ||
             qr->qr_value.sga.sga_segs[0].sgaseg_buf == NULL ||
             qr->qr_opcode != DEMI_OPC_POP)
@@ -118,6 +118,8 @@ ssize_t redisNetWrite(redisContext *c) {
 #ifdef __DEMIKERNEL__
     ssize_t nwritten = hi_sdslen(c->obuf);
     demi_sgarray_t sga = demi_sgaalloc(nwritten);
+    // print sga
+    //printf("allocated sga: %p, sga_len %zu\n", sga.sga_segs[0].sgaseg_buf, sga.sga_segs[0].sgaseg_len);
     demi_qtoken_t qt;
     demi_qresult_t qr;
     int ret;
@@ -125,7 +127,7 @@ ssize_t redisNetWrite(redisContext *c) {
     memcpy(sga.sga_segs[0].sgaseg_buf, c->obuf, nwritten);
 
     if (((ret = demi_push(&qt, c->fd, &sga)) != 0 ||
-         (ret = demi_wait(&qr, qt)) != 0) &&
+         (ret = demi_wait(&qr, qt, NULL)) != 0) &&
         ret != EAGAIN) {
         nwritten = ret;
     }
@@ -564,7 +566,7 @@ addrretry:
             redisNetClose(c);
             continue;
         } 
-        retval = demi_wait(&qr, qt);
+        retval = demi_wait(&qr, qt, NULL);
         /* Demikernel doesn't use errno but just passes the value back */
         if (retval != 0) errno = retval;
 #else

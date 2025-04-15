@@ -67,7 +67,7 @@ struct aeEventLoop;
 
 /* BIG HACK: We'll just keep the result here for now */
 #ifdef __DEMIKERNEL__
-demi_qresult_t recent_qr;
+extern demi_qresult_t recent_qr;
 #endif
 
 /* Types and data structures */

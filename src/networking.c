@@ -36,6 +36,7 @@
 #include <math.h>
 #include <ctype.h>
 
+#include "performance_timer.h"
 #ifdef __DEMIKERNEL__
 #include <demi/libos.h>
 #include <arpa/inet.h>
@@ -2612,6 +2613,11 @@ int processInputBuffer(client *c) {
 }
 
 void readQueryFromClient(connection *conn) {
+    static int ccount = 0;
+    if (++ccount == 1500000) {
+        pt_print_report();
+    }
+    pt_start(PT_DEMI_APP_EXEC);
     client *c = connGetPrivateData(conn);
     int nread, big_arg = 0;
     size_t qblen, readlen;
@@ -2707,7 +2713,7 @@ void readQueryFromClient(connection *conn) {
      * and check if there is a full command to execute. */
     if (processInputBuffer(c) == C_ERR)
          c = NULL;
-
+    pt_end(PT_DEMI_APP_EXEC);
 done:
     beforeNextClient(c);
 }

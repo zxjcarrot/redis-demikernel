@@ -107,15 +107,19 @@ static int aeApiAddEvent(aeEventLoop *eventLoop, int fd, int mask) {
         int ret = 0;
         if (IS_DEMIKERNEL_SERVER)
         {
+            printf("aeApiAddEvent fd=%d\n", fd);
             /* BIG HACK: we always use the first queue descriptor for
             listening, so we know to call accept instead of pop */
-            if (fd == 0)
+            if (fd == 0){
                 ret = demi_accept(&qt, fd);
+                printf("demi_accept aeApiAddEvent: qt=%d, fd=%d\n", qt, fd);
+            }
             else ret = demi_pop(&qt, fd);
         }
         else ret = demi_pop(&qt, fd);
 
         if (ret != 0) return -1;
+        printf("aeApiAddEvent: fd=%d, qt=%d\n", fd, qt);
 
         /* increase the number of qtokens that we are tracking now */
         int i = state->num_qtokens++;
@@ -178,7 +182,7 @@ static void aeApiDelEvent(aeEventLoop *eventLoop, int fd, int delmask) {
     state->fd_mask_map[fd] = state->fd_mask_map[fd] & (~delmask);
     //printf("Delete(mask=%u): num read events=%lu num write events=%lu\n", delmask, state->num_qtokens, state->num_writable_fds);
 }
-
+demi_qresult_t recent_qr;
 static int aeApiPoll(aeEventLoop *eventLoop, struct timeval *tvp) {
     /* Need to stop ignoring tvp once we support wait_any with a time out */
     
@@ -190,35 +194,38 @@ static int aeApiPoll(aeEventLoop *eventLoop, struct timeval *tvp) {
         eventLoop->fired[0].fd = state->writable_fd_list[0];
         eventLoop->fired[0].mask = AE_WRITABLE;
     } else if (state->num_qtokens > 0) {
-        retval = demi_wait_any(qr, &ready_offset, state->qtokens, state->num_qtokens);
+        retval = demi_wait_any(qr, &ready_offset, state->qtokens, state->num_qtokens, NULL);
 
-	/* demi_wait_any only returns one event at a time */
-	if (retval == 0) {
-	    int mask = state->fd_mask_map[qr->qr_qd];
-	    demi_qtoken_t qt = 100; // for debugging
-	    if (qr->qr_opcode == DEMI_OPC_POP) {
-		/* if no buffer is returned, then there was an error */            
-		if (qr->qr_value.sga.sga_segs[0].sgaseg_len == 0 ||
-		    qr->qr_value.sga.sga_segs[0].sgaseg_buf == NULL ||
-		    qr->qr_opcode == 5) {
-		    state->qtokens[ready_offset] = 0;
-		} else {
-		    retval = demi_pop(&qt, qr->qr_qd);
-		    state->qtokens[ready_offset] = qt;
-		}
-	    } else if (qr->qr_opcode == DEMI_OPC_ACCEPT) {
-		retval = demi_accept(&qt, qr->qr_qd);
-		state->qtokens[ready_offset] = qt;
-	    }
-	    if (retval != 0) {
-		/* Not sure if this is the right way to indicate an error */            
-		panic("aeApiPoll: waitany, %s", strerror(retval));
-	    }
-	    eventLoop->fired[0].fd = qr->qr_qd;
-	    eventLoop->fired[0].mask = mask;
-	} else {
-	    panic("aeApiPoll: waitany, %s", strerror(retval));
-	}
+        /* demi_wait_any only returns one event at a time */
+        if (retval == 0) {
+            //printf("aeApiPoll: fd=%d, qr_opcode %d\n", qr->qr_qd, qr->qr_opcode);
+            int mask = state->fd_mask_map[qr->qr_qd];
+            demi_qtoken_t qt = 100; // for debugging
+            if (qr->qr_opcode == DEMI_OPC_POP) {
+                /* if no buffer is returned, then there was an error */            
+                if (qr->qr_value.sga.sga_segs[0].sgaseg_len == 0 ||
+                    qr->qr_value.sga.sga_segs[0].sgaseg_buf == NULL ||
+                    qr->qr_opcode == 5) {
+                    state->qtokens[ready_offset] = 0;
+                } else {
+                    retval = demi_pop(&qt, qr->qr_qd);
+                    state->qtokens[ready_offset] = qt;
+                }
+            } else if (qr->qr_opcode == DEMI_OPC_ACCEPT) {
+                retval = demi_accept(&qt, qr->qr_qd);
+                    printf("DEMI_OPC_ACCEPT aeApiPoll: qt=%d, fd=%d, qr_opcode %d\n", qt, qr->qr_qd, qr->qr_opcode);
+
+                state->qtokens[ready_offset] = qt;
+            }
+            if (retval != 0) {
+            /* Not sure if this is the right way to indicate an error */            
+            panic("aeApiPoll: waitany, %s", strerror(retval));
+            }
+            eventLoop->fired[0].fd = qr->qr_qd;
+            eventLoop->fired[0].mask = mask;
+        } else {
+            panic("aeApiPoll: waitany, %s", strerror(retval));
+        }
     } else {
 	panic("aeApiPoll: no events!");
     }

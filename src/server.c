@@ -6945,7 +6945,11 @@ int main(int argc, char **argv) {
     }
 
 #ifdef __DEMIKERNEL__
-    demi_init(0, NULL);
+    int ret = demi_init(NULL);
+    if (ret != 0) {
+        fprintf(stderr, "Failed to initialize demikernel\n");
+        exit(1);
+    }
 #endif
 
     initServer();
